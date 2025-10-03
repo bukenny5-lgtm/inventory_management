@@ -1,0 +1,88 @@
+import pandas as pd
+from datetime import datetime, timedelta
+import smtplib
+import os
+from email.mime.multipart import MIMEMultipart
+from email.mime.base import MIMEBase
+from email.mime.text import MIMEText
+from email import encoders
+
+# === SETTINGS ===
+excel_file = r'D:\project\OD.xlsx'
+expiry_column = 'Expiration Date'
+output_folder = r'D:\project\output'
+output_file = os.path.join(output_folder, f"expiring_items_{datetime.today().strftime('%Y-%m')}.xlsx")
+
+email_sender = 'bukenny5@gmail.com'
+email_password = 'ttujpafuiyykaocm'  # Gmail App Password
+
+#  MULTIPLE RECIPIENTS 
+email_receivers = [
+    'bukenny3@gmail.com',
+    'jordanjanjoej@gmail.com',
+    'vigidaiz15@gmail.com'
+]
+
+smtp_server = 'smtp.gmail.com'
+smtp_port = 587
+
+# === READ AND FILTER DATA ===
+df = pd.read_excel(excel_file, engine='openpyxl')
+df[expiry_column] = pd.to_datetime(df[expiry_column], errors='coerce')
+
+today = datetime.today()
+five_months_later = today + timedelta(days=5*30)
+
+expiring_df = df[(df[expiry_column] <= five_months_later) & (df[expiry_column] >= today)]
+columns_needed = ['Description', 'Qty', 'Bin Code', 'Lot No.', 'UOM', 'Expiration Date']
+expiring_df = expiring_df[columns_needed]
+
+# === SAVE TO EXCEL ===
+if not os.path.exists(output_folder):
+    os.makedirs(output_folder)
+
+if not expiring_df.empty:
+    expiring_df.to_excel(output_file, index=False)
+
+    # === COMPOSE EMAIL ===
+    message = MIMEMultipart()
+    message["Subject"] = f"🛑 Monthly Expiry Alert – {today.strftime('%B %Y')}"
+    message["From"] = email_sender
+    message["To"] = ", ".join(email_receivers)
+
+    body = f"""
+    Dear Team,
+
+    Please find attached the monthly report of medicines expiring within the next 5 months (as of {today.strftime('%B %Y')}).
+
+    Kindly take appropriate action.
+
+    Regards,
+    Automated Expiry Monitoring System
+    """
+
+    message.attach(MIMEText(body, "plain"))
+
+    # === ATTACH FILE ===
+    with open(output_file, "rb") as attachment:
+        part = MIMEBase("application", "octet-stream")
+        part.set_payload(attachment.read())
+        encoders.encode_base64(part)
+        part.add_header(
+            "Content-Disposition",
+            f"attachment; filename= {os.path.basename(output_file)}",
+        )
+        message.attach(part)
+
+    # === SEND EMAIL ===
+    try:
+        with smtplib.SMTP(smtp_server, smtp_port) as server:
+            server.starttls()
+            server.login(email_sender, email_password)
+            server.sendmail(email_sender, email_receivers, message.as_string())
+        print("✅ Email with attachment sent successfully.")
+    except Exception as e:
+        print(f"❌ Email sending failed: {e}")
+else:
+    print("✅ No items expiring within the next 5 months.")
+#added my project file of sending an alert message for short expiry items to multiple recepients
